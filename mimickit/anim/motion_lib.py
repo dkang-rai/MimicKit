@@ -204,9 +204,16 @@ class MotionLib():
             with open(motion_file, "r") as f:
                 motion_config = yaml.load(f, Loader=yaml.SafeLoader)
 
+            # optional W&B artifact holding the clips; "file" entries are then relative to it
+            artifact_dir = None
+            if ("motion_artifact" in motion_config):
+                artifact_dir = self._download_motion_artifact(motion_config["motion_artifact"])
+
             motion_list = motion_config["motions"]
             for motion_entry in motion_list:
                 curr_file = motion_entry["file"]
+                if (artifact_dir is not None):
+                    curr_file = os.path.join(artifact_dir, curr_file)
                 curr_weight = motion_entry["weight"]
                 assert(curr_weight >= 0)
 
@@ -229,6 +236,26 @@ class MotionLib():
                 motion_weights = motion_weights[beg_idx:end_idx]
 
         return motion_files, motion_weights
+
+    def _download_motion_artifact(self, artifact_name):
+        # cached per artifact version; a file lock keeps parallel workers from downloading at once
+        import fcntl
+        import wandb
+
+        cache_root = os.environ.get("MIMICKIT_MOTION_CACHE", os.path.expanduser("~/.cache/mimickit/motions"))
+        artifact_dir = os.path.join(cache_root, artifact_name.replace("/", "_").replace(":", "_"))
+        os.makedirs(cache_root, exist_ok=True)
+
+        with open(artifact_dir + ".lock", "w") as lock_file:
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            done_file = os.path.join(artifact_dir, ".download_complete")
+            if (not os.path.exists(done_file)):
+                Logger.print("Downloading motion artifact {:s} to {:s}".format(artifact_name, artifact_dir))
+                wandb.Api().artifact(artifact_name).download(root=artifact_dir)
+                open(done_file, "w").close()
+            else:
+                Logger.print("Using cached motion artifact {:s} at {:s}".format(artifact_name, artifact_dir))
+        return artifact_dir
 
     def _load_motion_pkl(self, motion_file):
         self._motion_files = []
