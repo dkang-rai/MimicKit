@@ -86,11 +86,16 @@ def test(cfg_path, model_file, out_dir=None, num_samples=16, device="cuda"):
             enable_ema=priormodel.model_ema, num_samples=num_samples)
     return
 
-def train(cfg_path, out_dir=None, device="cuda"):
+def train(cfg_path, out_dir=None, device="cuda", seed=None):
     assert out_dir is not None and out_dir != "", "Must specify --out_dir"
+    if seed is not None:
+        print(f"Setting seed: {seed}")
+        fixseed(seed)
     
     with open(cfg_path, "r") as stream:
         config = yaml.safe_load(stream)
+    if seed is not None:
+        config["seed"] = seed
     
     env_file = config["env_config"]
     with open(env_file, "r") as stream:
@@ -181,11 +186,12 @@ if __name__ == "__main__":
     parser.add_argument("--out_dir", type=str, required=True)
     parser.add_argument("--model_file", type=str, default="")
     parser.add_argument("--device", type=str, default="cuda")
+    parser.add_argument("--seed", type=int, default=None, help="training seed; unseeded if omitted")
     args = parser.parse_args()
 
     if args.mode == "train":
         print("Training new model...")
-        train(args.cfg_path, out_dir=args.out_dir, device=args.device)
+        train(args.cfg_path, out_dir=args.out_dir, device=args.device, seed=args.seed)
     else:
         print("Testing model...")
         test(args.cfg_path, args.model_file, out_dir=args.out_dir, device=args.device)

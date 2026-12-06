@@ -35,6 +35,8 @@ class MotionPriorData:
         self._skip_clamped_windows = config.get("skip_clamped_windows", False)
         # windows whose mean horizontal root speed is below this (m/s) are rejected; 0 disables
         self._min_window_speed = config.get("min_window_speed", 0.0)
+        # slow windows whose mean |yaw rate| (rad/s) is at least this are kept (turning in place); 0 disables
+        self._min_window_yaw_rate = config.get("min_window_yaw_rate", 0.0)
 
         self._build_envs(config)
 
@@ -122,13 +124,17 @@ class MotionPriorData:
             motion_times0 = self._motion_lib.sample_time(motion_ids)
         return motion_ids, motion_times0
 
-    def _calc_window_speed(self, motion_ids, motion_times0):
-        _, _, root_vel, _, _, _, _ = self._fetch_smp_demo_data(motion_ids, motion_times0)
-        return torch.norm(root_vel[..., :2], dim=-1).mean(dim=-1)
+    def _calc_window_slow(self, motion_ids, motion_times0):
+        _, _, root_vel, root_ang_vel, _, _, _ = self._fetch_smp_demo_data(motion_ids, motion_times0)
+        slow = torch.norm(root_vel[..., :2], dim=-1).mean(dim=-1) < self._min_window_speed
+        if (self._min_window_yaw_rate > 0):
+            turning = torch.abs(root_ang_vel[..., 2].mean(dim=-1)) >= self._min_window_yaw_rate
+            slow = slow & ~turning
+        return slow
 
     def _reject_slow_windows(self, motion_ids, motion_times0, max_rounds=100):
         # resample rejected windows until all pass, so the batch size is unchanged
-        slow = self._calc_window_speed(motion_ids, motion_times0) < self._min_window_speed
+        slow = self._calc_window_slow(motion_ids, motion_times0)
         for _ in range(max_rounds):
             num_slow = int(slow.sum().item())
             if (num_slow == 0):
@@ -137,7 +143,7 @@ class MotionPriorData:
             motion_ids[slow] = new_ids
             motion_times0[slow] = new_times
             idx = slow.nonzero(as_tuple=True)[0]
-            slow[idx] = self._calc_window_speed(new_ids, new_times) < self._min_window_speed
+            slow[idx] = self._calc_window_slow(new_ids, new_times)
         assert not slow.any(), "min_window_speed rejects almost every window"
         return motion_ids, motion_times0
     

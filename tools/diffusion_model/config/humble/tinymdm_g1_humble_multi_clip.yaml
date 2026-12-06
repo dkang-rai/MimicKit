@@ -27,6 +27,7 @@ env_config: "data/envs/humble/smp_g1_humble_multi_clip_env.yaml"
 motion_file: "data/datasets/humble/dataset_g1_humble_multi_clip.yaml"
 skip_clamped_windows: True
 min_window_speed: 0.3 # m/s, drop standing and very slow windows
+min_window_yaw_rate: 0.5 # rad/s, but keep slow windows that turn in place
 control_freq: 50
 
 master_port: '11439'
